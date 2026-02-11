@@ -1,0 +1,193 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "generated/governance"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("GOVERNANCE_DATABASE_URL")
+}
+
+/// The underlying table does not contain a valid unique identifier and can therefore currently not be handled by Prisma Client.
+model databasechangelog {
+  id            String   @db.VarChar(255)
+  author        String   @db.VarChar(255)
+  filename      String   @db.VarChar(255)
+  dateexecuted  DateTime @db.Timestamp(6)
+  orderexecuted Int
+  exectype      String   @db.VarChar(10)
+  md5sum        String?  @db.VarChar(35)
+  description   String?  @db.VarChar(255)
+  comments      String?  @db.VarChar(255)
+  tag           String?  @db.VarChar(255)
+  liquibase     String?  @db.VarChar(20)
+  contexts      String?  @db.VarChar(255)
+  labels        String?  @db.VarChar(255)
+  deployment_id String?  @db.VarChar(10)
+
+  @@ignore
+}
+
+model databasechangeloglock {
+  id          Int       @id
+  locked      Boolean
+  lockgranted DateTime? @db.Timestamp(6)
+  lockedby    String?   @db.VarChar(255)
+}
+
+model eqms_activity_lk {
+  id            Int       @id @default(autoincrement())
+  name          String?   @db.VarChar(255)
+  label         String?   @db.VarChar(255)
+  slug          String?   @db.VarChar(255)
+  status        Int?      @db.SmallInt
+  created_date  DateTime? @db.Timestamp(6)
+  created_by    Int?
+  modified_date DateTime? @db.Timestamp(6)
+  modified_by   Int?
+}
+
+model eqms_compliance_regions {
+  id                     Int                      @id @default(autoincrement())
+  compliance_region      String?                  @db.VarChar(50)
+  status                 Int?                     @db.SmallInt
+  version                Decimal?                 @default(1.0) @db.Decimal(10, 1)
+  created_date           DateTime?                @db.Timestamp(6)
+  created_by             Int?
+  modified_date          DateTime?                @db.Timestamp(6)
+  modified_by            Int?
+  eqms_tenant_identifier eqms_tenant_identifier[]
+}
+
+model eqms_compliance_regions_history {
+  id                            Int       @id @default(autoincrement())
+  fk_eqms_compliance_regions_id Int?
+  compliance_region             String?   @db.VarChar(50)
+  status                        Int?      @db.SmallInt
+  record_status                 Int?      @default(1) @db.SmallInt
+  version                       Decimal?  @db.Decimal(10, 1)
+  valid_from_date               DateTime? @db.Timestamp(6)
+  valid_to_date                 DateTime? @default(dbgenerated("'2199-12-31 23:59:59'::timestamp without time zone")) @db.Timestamp(6)
+  created_date                  DateTime? @db.Timestamp(6)
+  created_by                    Int?
+  modified_date                 DateTime? @db.Timestamp(6)
+  modified_by                   Int?
+}
+
+model eqms_group_identifier {
+  id                     Int                      @id @default(autoincrement())
+  group_name             String?                  @db.VarChar(50)
+  status                 Int?                     @db.SmallInt
+  version                Decimal?                 @default(1.0) @db.Decimal(10, 1)
+  created_date           DateTime?                @db.Timestamp(6)
+  created_by             Int?
+  modified_date          DateTime?                @db.Timestamp(6)
+  modified_by            Int?
+  eqms_tenant_identifier eqms_tenant_identifier[]
+}
+
+model eqms_group_identifier_history {
+  id                          Int       @id @default(autoincrement())
+  fk_eqms_group_identifier_id Int?
+  group_name                  String?   @db.VarChar(50)
+  status                      Int?      @db.SmallInt
+  record_status               Int?      @default(1) @db.SmallInt
+  version                     Decimal?  @db.Decimal(10, 1)
+  valid_from_date             DateTime? @db.Timestamp(6)
+  valid_to_date               DateTime? @default(dbgenerated("'2199-12-31 23:59:59'::timestamp without time zone")) @db.Timestamp(6)
+  created_date                DateTime? @db.Timestamp(6)
+  created_by                  Int?
+  modified_date               DateTime? @db.Timestamp(6)
+  modified_by                 Int?
+}
+
+model eqms_menu_lk {
+  id                          Int                @id @default(autoincrement())
+  menu_name                   String?            @db.VarChar(100)
+  menu_slug                   String?            @db.VarChar(100)
+  menu_url                    String?            @db.VarChar(100)
+  menu_class_icon             String?            @db.VarChar(100)
+  order                       Int?
+  status                      Int?               @db.SmallInt
+  created_date                DateTime?          @db.Timestamp(6)
+  created_by                  Int?
+  modified_date               DateTime?          @db.Timestamp(6)
+  modified_by                 Int?
+  menu_hierarchy_string       String?
+  is_context_driven           Int?               @db.SmallInt
+  fk_eqms_menu_type_lk_ref_id Int?
+  eqms_menu_type_lk           eqms_menu_type_lk? @relation(fields: [fk_eqms_menu_type_lk_ref_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_eml_menu_type_lk_ref_id")
+}
+
+model eqms_menu_type_lk {
+  id            Int            @id @default(autoincrement())
+  menu_position String?        @db.VarChar(50)
+  menu_type     String?        @db.VarChar(50)
+  status        Int?           @db.SmallInt
+  created_date  DateTime?      @db.Timestamp(6)
+  created_by    Int?
+  modified_date DateTime?      @db.Timestamp(6)
+  modified_by   Int?
+  eqms_menu_lk  eqms_menu_lk[]
+}
+
+model eqms_tenant_identifier {
+  id                           Int                           @id @default(autoincrement())
+  fk_eqms_group_id             Int?
+  fk_eqms_compliance_region_id Int?
+  version                      Decimal?                      @default(1.0) @db.Decimal(10, 1)
+  status                       Int?                          @db.SmallInt
+  created_date                 DateTime?                     @db.Timestamp(6)
+  created_by                   Int?
+  modified_date                DateTime?                     @db.Timestamp(6)
+  modified_by                  Int?
+  eqms_compliance_regions      eqms_compliance_regions?      @relation(fields: [fk_eqms_compliance_region_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_eti_compliance_region_id")
+  eqms_group_identifier        eqms_group_identifier?        @relation(fields: [fk_eqms_group_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_eti_group_id")
+  eqms_tenant_metadata_mapper  eqms_tenant_metadata_mapper[]
+}
+
+model eqms_tenant_identifier_history {
+  id                           Int       @id @default(autoincrement())
+  fk_eqms_tenant_identifier_id Int?
+  fk_eqms_group_id             Int?
+  fk_eqms_compliance_region_id Int?
+  status                       Int?      @db.SmallInt
+  record_status                Int?      @default(1) @db.SmallInt
+  version                      Decimal?  @db.Decimal(10, 1)
+  valid_from_date              DateTime? @db.Timestamp(6)
+  valid_to_date                DateTime? @default(dbgenerated("'2199-12-31 23:59:59'::timestamp without time zone")) @db.Timestamp(6)
+  created_date                 DateTime? @db.Timestamp(6)
+  created_by                   Int?
+  modified_date                DateTime? @db.Timestamp(6)
+  modified_by                  Int?
+}
+
+model eqms_tenant_metadata_mapper {
+  id                     Int                     @id @default(autoincrement())
+  fk_eqms_tenant_id      Int?
+  vanity_domain          String?                 @db.VarChar(1500)
+  user_pool_id           String?                 @db.VarChar(25)
+  status                 Int?                    @db.SmallInt
+  created_date           DateTime?               @db.Timestamp(6)
+  created_by             Int?
+  modified_date          DateTime?               @db.Timestamp(6)
+  modified_by            Int?
+  eqms_tenant_identifier eqms_tenant_identifier? @relation(fields: [fk_eqms_tenant_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_etmm_tenant_id")
+}
+
+model eqms_tenant_metadata_mapper_history {
+  id                                Int       @id @default(autoincrement())
+  fk_eqms_tenant_metadata_mapper_id Int?
+  fk_eqms_tenant_id                 Int?
+  vanity_domain                     String?   @db.VarChar(1500)
+  user_pool_id                      String?   @db.VarChar(25)
+  status                            Int?      @db.SmallInt
+  record_status                     Int?      @default(1) @db.SmallInt
+  version                           Decimal?  @db.Decimal(10, 1)
+  valid_from_date                   DateTime? @db.Timestamp(6)
+  valid_to_date                     DateTime? @default(dbgenerated("'2199-12-31 23:59:59'::timestamp without time zone")) @db.Timestamp(6)
+  created_date                      DateTime? @db.Timestamp(6)
+  created_by                        Int?
+  modified_date                     DateTime? @db.Timestamp(6)
+  modified_by                       Int?
+}

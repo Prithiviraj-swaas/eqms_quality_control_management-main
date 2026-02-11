@@ -1,0 +1,6 @@
+/node_modules
+/.jshintrc
+package-lock.json
+combined.log
+/src/logs
+/src/prisma/generated

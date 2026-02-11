@@ -1,0 +1,102 @@
+name: Deploy QUALITY API on EC2
+
+on:
+  push:
+    branches:
+      - dev
+
+jobs:
+  deploy:
+    name: Deploy QUALITY API
+    runs-on: eqms-dev-client-backend  # Uses your EC2-based GitHub Actions runner
+
+    steps:
+      - name: Checkout (required by GitHub Actions)
+        uses: actions/checkout@v3
+
+      - name: Stop PM2 eqms-dev-backend-quality-service-API
+        run: |
+        
+          export NVM_DIR="$HOME/.nvm"
+          [ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"
+          nvm use 22.17.0
+          pm2 stop eqms-dev-backend-quality-service || true
+
+
+      - name: Delete old cloned repo folder only
+        run: |
+          sudo rm -rf /home/ubuntu/project_workspace/qualitycontrol/eqms_quality_control_management
+
+      - name: Copy checked-out code to auth folder
+        run: |
+          cp -r /home/ubuntu/actions-runner/_work/eqms_quality_control_management/eqms_quality_control_management/ /home/ubuntu/project_workspace/qualitycontrol/
+      - name: Copy .env from S3 into cloned repo
+        run: |
+          cd /home/ubuntu/project_workspace/qualitycontrol/eqms_quality_control_management
+          aws s3 cp ${{ secrets.CLIENT_S3_BUCKET_PATH }}qualitycontrol.env .
+          aws s3 cp s3://eqms-c-infra-files/dev-backend-env/eqms-dev-backend-base-env/base.env .
+          cat qualitycontrol.env >> .env
+          echo "" >> .env  # Add a newline between the two files
+          cat base.env >> .env
+
+      - name: Install dependencies
+        run: |
+
+          export NVM_DIR="$HOME/.nvm"
+          [ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"
+          nvm use 22.17.0
+  
+
+          cd /home/ubuntu/project_workspace/qualitycontrol/eqms_quality_control_management
+          npm install
+          
+          npx prisma generate --schema=src/prisma/client-schema.prisma 
+
+          npx prisma generate --schema=src/prisma/governance-schema.prisma
+
+
+      - name: Restart PM2 eqms-dev-backend-quality-service-API
+        run: |
+          export NVM_DIR="$HOME/.nvm"
+          [ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"
+          nvm use 22.17.0
+          pm2 start eqms-dev-backend-quality-service || pm2 restart eqms-dev-backend-quality-service
+
+
+# Notify Developers via Email
+  notify_developers:
+    name: Notify Developers via Email
+    needs: deploy
+    runs-on: ubuntu-latest
+    if: ${{ always() }}  # Ensure it runs regardless of the first job's success/failure
+ 
+    env:
+      OUTLOOK_EMAIL: ${{ vars.OUTLOOK_EMAIL }}  # Replace with your variable if defined
+      OUTLOOK_PASSWORD: ${{ vars.OUTLOOK_PASSWORD }}  # Replace with your variable if defined
+      TO_EMAILS: praveenram@swaas.net,venkataramanan.shanmugasundaram@swaas.net,esakkiraja.v@swaas.net,aravind.sekar@swaas.net  # Replace with your variable for recipient emails
+    steps:
+      - name: Send Email Notification
+        uses: dawidd6/action-send-mail@v3
+        with:
+          server_address: smtp.office365.com
+          server_port: 587
+          username: ${{ env.OUTLOOK_EMAIL }}  # Use the environment variable here
+          password: ${{ env.OUTLOOK_PASSWORD }}  # Use the environment variable here
+          subject: >
+            GitHub Actions: Deployment for qualitycontrol ${{ needs.deploy.result == 'success' && 'Succeeded ✅' || 'Failed ❌' }}
+          to: ${{ env.TO_EMAILS }}  # Use the environment variable here
+          from: GitHub Actions <${{ env.OUTLOOK_EMAIL }}>
+          body: |
+            Hello Team,
+ 
+            The EC2 Deployement for QUALITYCONTROL  has been  completed with the following status:
+ 
+            - Repository: ${{ github.repository }}
+            - Branch: ${{ github.ref }}
+            - Commit: ${{ github.sha }}
+            - Status: ${{ needs.build_and_deploy.result }}
+ 
+            View the workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+ 
+            Regards,
+            GitHub Actions Bot

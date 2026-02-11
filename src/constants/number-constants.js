@@ -1,0 +1,33 @@
+const numbers = {
+  ZERO: 0,
+  ONE: 1,
+  TWO: 2,
+  THREE: 3,
+  FOUR: 4,
+  FIVE: 5,
+  SIX: 6,
+  SEVEN: 7,
+  EIGHT: 8,
+  NINE: 9,
+  TEN: 10,
+  HUNDRED: 100,
+  THOUSAND: 1000,
+  FIVE_THOUSAND: 5000,
+  SIX_THOUSAND: 6000,
+  TEN_THOUSAND: 10000,
+  FIFTEEN_THOUSAND: 15000,
+  THIRTY_THOUSAND: 30000,
+  THREE_THOUSAND_SIX_HUNDRED: 3600,
+  ONE_DAY_IN_SECONDS: 86400,
+  DECIMAL: {
+    FLOAT_ONE: 1.0,
+    POINT_FIVE: 0.5,
+    POINT_ONE: 0.1,
+    FLOAT_ZERO_ONE: 0.1
+  },
+  NEGATIVE:{
+    ONE:-1
+  }
+};
+
+export default numbers;

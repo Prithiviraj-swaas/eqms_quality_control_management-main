@@ -1,0 +1,189 @@
+name: Push to client qa ECS
+
+on:
+  push:
+    branches:
+      - qa
+    paths-ignore:
+      - ".github/workflows/**"
+
+jobs:
+  build_and_deploy:
+    name: Build, Scan, and Deploy to AWS ECS Fargate
+    runs-on: ubuntu-latest
+
+    steps:
+      # 1️- Checkout the repository
+      - name: Checkout Code
+        uses: actions/checkout@v3
+
+      # 2️- Configure AWS Credentials for S3 & Base Image 
+      - name: Configure AWS Credentials (S3 & Base Image)
+        uses: aws-actions/configure-aws-credentials@v2
+        with:
+          aws-access-key-id: ${{ secrets.CLIENT_AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.CLIENT_AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ secrets.AWS_REGION }}
+
+      # 3️-Download .env file from AWS S3 
+      - name: Download .env file from S3
+        run: |
+          aws s3 cp ${{ secrets.CLIENT_QA_S3_BUCKET_PATH }}quality.env .
+          aws s3 cp s3://eqms-c-qa-infra-files/qa-backend-env/eqms-qa-backend-base-env/base.env .
+          cat quality.env >> .env
+          echo "" >> .env  # Add a newline between the two files
+          cat base.env >> .env
+          cat .env
+
+      # 4️-riskenticate Docker with AWS ECR (Base Image)
+      - name: riskenticate Docker with AWS ECR (Base Image)
+        run: |
+          aws ecr get-login-password --region ${{ secrets.AWS_REGION }} | docker login --username AWS --password-stdin ${{ secrets.CLIENT_AWS_ACCOUNT_ID }}.dkr.ecr.${{ secrets.AWS_REGION }}.amazonaws.com
+
+      # ✅ Replace AWS Account ID and Repo Name in Dockerfile
+      - name: Replace AWS Account ID and repo name in Dockerfile
+        run: |
+          echo "Patching Dockerfile..."
+          sed -i "s|^FROM [0-9]*\.dkr\.ecr\..*\.amazonaws\.com/eqms-dev|FROM ${{ secrets.CLIENT_AWS_ACCOUNT_ID }}.dkr.ecr.${{ secrets.AWS_REGION }}.amazonaws.com/eqms-qa|" Dockerfile
+
+
+      # 5- Build and Tag Docker Image (Using Base Image)
+      - name: Build Docker Image
+        id: build-image
+        run: |
+          REPO_NAME=${{ secrets.CLIENT_QA_ECR_REPOSITORY_NAME }}
+          REPO_URI=${{ secrets.CLIENT_AWS_ACCOUNT_ID }}.dkr.ecr.${{ secrets.AWS_REGION }}.amazonaws.com/$REPO_NAME
+
+          # Generate a unique tag
+          UNIQUE_TAG=$(date +%Y%m%d%H%M%S)
+          COMMIT_ID=${GITHUB_SHA::7}
+
+          # Create buildx builder
+          docker buildx create --use
+
+          # Build the Docker image with Base Image 
+          docker buildx build --platform linux/arm64 \
+            --build-arg BASE_IMAGE=${{ secrets.CLIENT_AWS_ACCOUNT_ID }}.dkr.ecr.${{ secrets.AWS_REGION }}.amazonaws.com/${{ secrets.CLIENT_QA_ECR_REPOSITORY_NAME }}:base_image_node_22_alpine \
+            -t quality:quality-latest \
+            -t quality:quality-$UNIQUE_TAG \
+            -t quality:quality-$COMMIT_ID \
+            --load .
+
+          # Export variables for next steps
+          echo "UNIQUE_TAG=$UNIQUE_TAG" >> $GITHUB_ENV
+          echo "COMMIT_ID=$COMMIT_ID" >> $GITHUB_ENV
+
+      # 6- Scan the Docker Image with Trivy
+      - name: Scan Docker Image with Trivy
+        id: trivy-scan
+        uses: aquasecurity/trivy-action@master
+        with:
+          image-ref: quality:quality-latest
+          format: "table"
+          exit-code: 0
+          severity: "MEDIUM,HIGH,CRITICAL"
+
+
+      # 7- Push the Image to AWS ECR 
+      - name: Push Docker Image to AWS ECR
+        if: success()
+        run: |
+          REPO_NAME=${{ secrets.CLIENT_QA_ECR_REPOSITORY_NAME }}
+          REPO_URI=${{ secrets.CLIENT_AWS_ACCOUNT_ID }}.dkr.ecr.${{ secrets.AWS_REGION }}.amazonaws.com/$REPO_NAME
+
+          docker tag quality:quality-latest $REPO_URI:quality-latest
+          docker tag quality:quality-$UNIQUE_TAG $REPO_URI:quality-$UNIQUE_TAG
+          docker tag quality:quality-$COMMIT_ID $REPO_URI:quality-$COMMIT_ID
+
+          docker push $REPO_URI:quality-latest
+          docker push $REPO_URI:quality-$UNIQUE_TAG
+          docker push $REPO_URI:quality-$COMMIT_ID
+
+      # 8- Register New Task Definition & Update ECS Service 
+      - name: Register New Task Definition & Update ECS
+        run: |
+          REPO_NAME=${{ secrets.CLIENT_QA_ECR_REPOSITORY_NAME }}
+          REPO_URI=${{ secrets.CLIENT_AWS_ACCOUNT_ID }}.dkr.ecr.${{ secrets.AWS_REGION }}.amazonaws.com/$REPO_NAME
+
+          # Fetch existing task definition
+          TASK_DEF=$(aws ecs describe-task-definition \
+            --task-definition ${{ secrets.QA_ECS_TASK_DEFINITION }} \
+            --query "taskDefinition" \
+            --output json | jq 'del(.taskDefinitionArn, .status, .requiresAttributes, .compatibilities, .registeredAt, .registeredBy, .revision)')
+
+          # # Modify container image with new tag
+          # NEW_TASK_DEF=$(echo "$TASK_DEF" | jq --arg IMAGE "$REPO_URI:quality-$COMMIT_ID" \
+          #   '.containerDefinitions[0].image = $IMAGE')
+
+
+          NEW_TASK_DEF=$(echo "$TASK_DEF" | jq --arg IMAGE "$REPO_URI:quality-$COMMIT_ID" \
+            --arg NAME "eqms-qa-quality-service" \
+            '.containerDefinitions |= map(if .name == $NAME then .image = $IMAGE else . end)')
+
+
+          # Save JSON to a temporary file
+          echo "$NEW_TASK_DEF" > new-task-def.json
+
+          echo "Before update:"
+          echo "$TASK_DEF" | jq .
+
+          echo "After update:"
+          echo "$NEW_TASK_DEF" | jq .
+
+          # Register new task definition
+          NEW_TASK_ARN=$(aws ecs register-task-definition --cli-input-json file://new-task-def.json | jq -r '.taskDefinition.taskDefinitionArn')
+
+          # Validate ARN
+          if [[ -z "$NEW_TASK_ARN" || "$NEW_TASK_ARN" == "null" ]]; then
+            echo "ERROR: Failed to register new task definition!"
+            exit 1
+          fi
+
+          echo "New Task Definition ARN: $NEW_TASK_ARN"
+
+          # Update ECS Service
+          aws ecs update-service \
+            --cluster ${{ secrets.QA_ECS_CLUSTER_NAME }} \
+            --service ${{ secrets.QA_ECS_SERVICE_NAME }} \
+            --task-definition $NEW_TASK_ARN
+
+
+
+
+  # Notify Developers via Email
+  notify_developers:
+    name: Notify Developers via Email
+    needs: build_and_deploy
+    runs-on: ubuntu-latest
+    if: ${{ always() }}  # Ensure it runs regardless of the first job's success/failure
+ 
+    env:
+      OUTLOOK_EMAIL: ${{ vars.OUTLOOK_EMAIL }}  # Replace with your variable if defined
+      OUTLOOK_PASSWORD: ${{ vars.OUTLOOK_PASSWORD }}  # Replace with your variable if defined
+      TO_EMAILS: praveenram@swaas.net,venkatasurya.vemparala@swaas.net  # Replace with your variable for recipient emails
+    steps:
+      - name: Send Email Notification
+        uses: dawidd6/action-send-mail@v3
+        with:
+          server_address: smtp.office365.com
+          server_port: 587
+          username: ${{ env.OUTLOOK_EMAIL }}  # Use the environment variable here
+          password: ${{ env.OUTLOOK_PASSWORD }}  # Use the environment variable here
+          subject: >
+            GitHub Actions: Deployment ${{ needs.build_and_deploy.result == 'success' && 'Succeeded ✅' || 'Failed ❌' }}
+          to: ${{ env.TO_EMAILS }}  # Use the environment variable here
+          from: GitHub Actions <${{ env.OUTLOOK_EMAIL }}>
+          body: |
+            Hello Team,
+ 
+            The ECS Fargate deployment pipeline has completed with the following status:
+ 
+            - Repository: ${{ github.repository }}
+            - Branch: ${{ github.ref }}
+            - Commit: ${{ github.sha }}
+            - Status: ${{ needs.build_and_deploy.result }}
+ 
+            View the workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+ 
+            Regards,
+            GitHub Actions Bot

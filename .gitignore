@@ -1,0 +1,8 @@
+/node_modules
+/.jshintrc
+/.env
+/src/logs
+/package-lock.json
+/src/prisma/generated
+/*md
+standards.txt

@@ -1,0 +1,60 @@
+version: 2
+updates:
+  # Backend dependencies - DEV branch
+  - package-ecosystem: "npm"
+    directory: "/"
+    target-branch: "dev"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "09:00"
+    open-pull-requests-limit: 5
+    groups:
+      express-core:
+        patterns:
+          - "express"
+      express-middleware:
+        patterns:
+          - "cors"
+          - "helmet"
+          - "morgan"
+          - "express-validator"
+          - "body-parser"
+      prisma:
+        patterns:
+          - "@prisma/client"
+          - "prisma"
+      database-drivers:
+        patterns:
+          - "pg"
+          - "mysql2"
+          - "mongodb"
+      testing-tools:
+        patterns:
+          - "jest*"
+          - "supertest"
+          - "@types/jest"
+          - "@types/supertest"
+      security:
+        patterns:
+          - "jsonwebtoken"
+          - "bcrypt*"
+          - "dotenv"
+          - "@types/jsonwebtoken"
+          - "@types/bcrypt"
+      utilities:
+        patterns:
+          - "zod"
+          - "dayjs"
+          - "lodash"
+          - "axios"
+    commit-message:
+      prefix: "Dependabot Alert (deps-backend-dev)"
+      include: "scope"
+    ignore:
+      - dependency-name: "express"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "prisma"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@prisma/client"
+        update-types: ["version-update:semver-major"]

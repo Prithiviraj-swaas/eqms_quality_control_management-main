@@ -1,0 +1,67 @@
+# PR Review Configuration for NodeJS Express Prisma ORM Project
+version: "1.0"
+
+# Tech stacks to review
+tech_stacks:
+  - nodejs
+
+# File inclusion/exclusion patterns
+include_paths:
+  - "src/**/*"
+  - "prisma/**/*"
+  - "tests/**/*"
+  - "*.js"
+  - "*.ts"
+  - "*.json"
+  - "*.md"
+
+exclude_paths:
+  - "node_modules/**/*"
+  - "dist/**/*"
+  - "build/**/*"
+  - "coverage/**/*"
+  - "*.log"
+  - ".env*"
+  - "*.min.js"
+  - "*.min.css"
+  - "*.prisma"
+
+
+# Review settings
+review_settings:
+  post_summary_only: true
+  severity_threshold: "medium"
+  require_acceptance_criteria_check: true
+  max_review_length: 3000
+
+# Database schema configuration
+database_schema:
+  type: "postgresql"
+  migration_path: "prisma/migrations"
+  schema_file: "prisma/schema.prisma"
+
+# Task tracking integration
+task_tracking:
+  enabled: false
+  system: "jira"
+  pattern: "#(\\d{4,})"
+
+# Integration settings
+integrations:
+  sonarqube:
+    enabled: false
+    url: ""
+    token: ""
+  
+  dependency_scanning:
+    enabled: true
+    tools:
+      - "npm audit"
+      - "snyk"
+    fail_on_critical: true
+
+# Custom guideline overrides (optional)
+guideline_overrides:
+  nodejs: "Custom Express.js patterns for this project"
+  prisma: "Prisma ORM best practices and migration guidelines"
+  sql: "PostgreSQL specific optimizations and constraints"
